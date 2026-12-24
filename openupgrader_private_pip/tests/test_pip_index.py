@@ -10,6 +10,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import unquote
 
 from odoo.tests.common import SavepointCase, tagged
@@ -128,6 +129,26 @@ class TestPipIndexPriority(SavepointCase):
         self.uv_path = uv_path
         self._tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmpdir.cleanup)
+
+    def test_private_index_strategy(self):
+        config = self.env["openupgrader.config"].create(
+            {
+                "name": "13.0",
+                "python_version": "3.8.18",
+                "openupgrader_migration_id": self.env["openupgrader.migration"]
+                .create({"folder": "/tmp/openupgrader_test_private_pip"})
+                .id,
+            }
+        )
+        config_class = type(config)
+        with patch.object(config_class, "_get_pip_extra_index_url", return_value=""):
+            self.assertFalse(config._get_pip_index_strategy())
+        with patch.object(
+            config_class,
+            "_get_pip_extra_index_url",
+            return_value="https://private.example/simple",
+        ):
+            self.assertEqual(config._get_pip_index_strategy(), "unsafe-best-match")
 
     def _start_index_server(self, root):
         handler = functools.partial(PackageIndexHandler, index_root=str(root))

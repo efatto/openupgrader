@@ -1,0 +1,36 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* openupgrader_purge
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 14.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 08:53+0000\n"
+"PO-Revision-Date: 2026-12-29 08:53+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: openupgrader_purge
+#: model:ir.model.fields,field_description:openupgrader_purge.field_openupgrader_migration__display_name
+msgid "Display Name"
+msgstr "Nome da visualizzare"
+
+#. module: openupgrader_purge
+#: model:ir.model.fields,field_description:openupgrader_purge.field_openupgrader_migration__id
+msgid "ID"
+msgstr "ID"
+
+#. module: openupgrader_purge
+#: model:ir.model.fields,field_description:openupgrader_purge.field_openupgrader_migration____last_update
+msgid "Last Modified on"
+msgstr "Data di ultima modifica"
+
+#. module: openupgrader_purge
+#: model:ir.model,name:openupgrader_purge.model_openupgrader_migration
+msgid "OpenUpgrader Migration"
+msgstr "Migrazione OpenUpgrader"

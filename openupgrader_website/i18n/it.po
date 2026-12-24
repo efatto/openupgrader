@@ -1,0 +1,90 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* openupgrader_website
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 14.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 08:53+0000\n"
+"PO-Revision-Date: 2026-12-29 08:53+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,field_description:openupgrader_website.field_openupgrader_migration__display_name
+msgid "Display Name"
+msgstr "Nome da visualizzare"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,field_description:openupgrader_website.field_openupgrader_migration__id
+msgid "ID"
+msgstr "ID"
+
+#. module: openupgrader_website
+#: code:addons/openupgrader_website/models/openupgrader_migration.py:0
+#, python-format
+msgid "Invalid %(label)s website name: %(hostname)s"
+msgstr "Nome del sito web %(label)s non valido: %(hostname)s"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,field_description:openupgrader_website.field_openupgrader_migration____last_update
+msgid "Last Modified on"
+msgstr "Data di ultima modifica"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,field_description:openupgrader_website.field_openupgrader_migration__new_website_name
+msgid "New website name"
+msgstr "Nuovo nome sito web"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,field_description:openupgrader_website.field_openupgrader_migration__old_website_name
+msgid "Old website name"
+msgstr "Vecchio nome sito web"
+
+#. module: openupgrader_website
+#: model:ir.model,name:openupgrader_website.model_openupgrader_migration
+msgid "OpenUpgrader Migration"
+msgstr "Migrazione OpenUpgrader"
+
+#. module: openupgrader_website
+#: model:ir.model.fields,help:openupgrader_website.field_openupgrader_migration__old_website_name
+msgid ""
+"Website hostname detected from the current Odoo instance (web.base.url, then"
+" website.domain). It can be edited if needed. If the current name contains "
+"'test' string, the occurrences without this string will be replaced too."
+msgstr ""
+"Nome host del sito web rilevato dall'istanza Odoo corrente (web.base.url, "
+"poi website.domain). Può essere modificato se necessario. Se il nome "
+"corrente contiene la stringa 'test', verranno sostituite anche le occorrenze"
+" senza questa stringa."
+
+#. module: openupgrader_website
+#: model:ir.model.fields,help:openupgrader_website.field_openupgrader_migration__new_website_name
+msgid ""
+"Website hostname to use after migration. It is pre-filled from the old "
+"website name by adding 'migr' to its first dot-separated part, e.g. "
+"odoo.mysite.it -> odoomigr.mysite.it. It can be edited."
+msgstr ""
+"Nome host del sito web da usare dopo la migrazione. È precompilato dal "
+"vecchio nome aggiungendo 'migr' alla prima parte separata da punto, es. "
+"odoo.mysite.it -> odoomigr.mysite.it. Può essere modificato."
+
+#. module: openupgrader_website
+#: code:addons/openupgrader_website/models/openupgrader_migration.py:0
+#, python-format
+msgid ""
+"Website link replacement failed:\n"
+"%s"
+msgstr ""
+"Sostituzione dei link del sito web fallita:\n"
+"%s"
+
+#. module: openupgrader_website
+#: model_terms:ir.ui.view,arch_db:openupgrader_website.view_openupgrader_migration_form
+msgid "Website migration"
+msgstr "Migrazione sito web"

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="view_openupgrader_migration_form" model="ir.ui.view">
+        <field name="name">openupgrader.migration.form.backup</field>
+        <field name="model">openupgrader.migration</field>
+        <field name="inherit_id" ref="openupgrader.view_openupgrader_migration_form" />
+        <field name="arch" type="xml">
+            <button name="button_restore_last_database" position="after">
+                <button
+                    name="button_backup_migration"
+                    type="object"
+                    string="Generate final migration backup"
+                />
+            </button>
+        </field>
+    </record>
+</odoo>

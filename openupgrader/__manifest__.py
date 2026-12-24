@@ -2,15 +2,13 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 {
     "name": "OpenUpgrader",
-    "version": "14.0.1.12.0",
+    "version": "14.0.2.0.0",
     "category": "Odoo Management",
     "author": "Sergio Corato",
     "license": "AGPL-3",
     "summary": "Migrate Odoo automating OpenUpgrade.",
     "website": "https://github.com/efatto/openupgrader",
     "depends": [
-        "auto_backup",
-        "mail",
         "web_environment_ribbon",
     ],
     "data": [
@@ -18,14 +16,13 @@
         "data/cron.xml",
         "views/openupgrader_migration_view.xml",
         "views/openupgrader_config_view.xml",
-        "views/db_backup_view.xml",
     ],
     "installable": True,
     "external_dependencies": {
         "python": [
             "odoorpc",
+            "psutil",
             "PyYAML",
-            "pysftp",
         ],
         "deb": [
             "libbz2-dev",

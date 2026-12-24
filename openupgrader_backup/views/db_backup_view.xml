@@ -22,10 +22,8 @@
                     type="object"
                     string="Execute migration backup"
                     class="oe_highlight"
+                    attrs="{'invisible': [('is_migration_backup', '!=', True)]}"
                 />
-                <attribute
-                    name="attrs"
-                >{'invisible': [('is_migration_backup', '!=', True)]}</attribute>
             </button>
         </field>
     </record>

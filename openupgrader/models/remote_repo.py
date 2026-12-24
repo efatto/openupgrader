@@ -8,8 +8,6 @@ class RemoteRepo(models.Model):
     name = fields.Char(string="Remote Repo Name")
     remote_url = fields.Char(string="Remote Repo URL")
     remote_branch = fields.Char(string="Remote Repo Branch")
-    github_user = fields.Char(string="Git User")
-    github_token = fields.Char(string="Git Token")
     is_odoo = fields.Boolean()
 
     def name_get(self):

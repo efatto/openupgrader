@@ -17,7 +17,17 @@ Modules to upgrade Odoo in-place
 
 [//]: # (addons)
 
-This part will be replaced when running the oca-gen-addons-table script from OCA/maintainer-tools.
+Available addons
+----------------
+addon | version | maintainers | summary
+--- | --- | --- | ---
+[openupgrader](openupgrader/) | 14.0.2.0.0 |  | Migrate Odoo automating OpenUpgrade.
+[openupgrader_backup](openupgrader_backup/) | 14.0.1.0.0 |  | Migration backups through the auto_backup module.
+[openupgrader_mail_template](openupgrader_mail_template/) | 14.0.1.0.0 |  | Convert the Jinja mail templates of a migrated database to QWeb.
+[openupgrader_private_pip](openupgrader_private_pip/) | 14.0.1.0.0 |  | Install Odoo addons from a private pip index.
+[openupgrader_private_repo](openupgrader_private_repo/) | 14.0.1.0.0 |  | Clone private git repositories with the configured credentials.
+[openupgrader_purge](openupgrader_purge/) | 14.0.1.0.0 |  | Purge mail and attachment data before uninstalling modules.
+[openupgrader_website](openupgrader_website/) | 14.0.1.0.0 |  | Replace the website hostname links during an OpenUpgrader migration.
 
 [//]: # (end addons)
 
