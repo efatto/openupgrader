@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="view_openupgrader_config_form" model="ir.ui.view">
+        <field name="name">openupgrader.config.form.backup</field>
+        <field name="model">openupgrader.config</field>
+        <field name="inherit_id" ref="openupgrader.view_openupgrader_config_form" />
+        <field name="arch" type="xml">
+            <field name="odoo_repo_id" position="after">
+                <field name="db_backup_id" />
+            </field>
+        </field>
+    </record>
+</odoo>
