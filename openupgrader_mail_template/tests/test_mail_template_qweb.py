@@ -217,7 +217,7 @@ class TestMailTemplateQweb(SavepointCase):
                 "_get_python_command_shell_command",
                 return_value=("odoo shell -d x_migrate", folder, {}),
             ) as command_mock, patch(
-                "odoo.addons.openupgrader.models.openupgrader_migration.run",
+                "odoo.addons.openupgrader_mail_template.models.openupgrader_migration.run",
                 return_value=command_result,
             ) as run_mock:
                 action = migration.button_fix_mail_templates()
@@ -251,7 +251,7 @@ class TestMailTemplateQweb(SavepointCase):
                 "_get_python_command_shell_command",
                 return_value=("odoo shell -d x_migrate", folder, {}),
             ), patch(
-                "odoo.addons.openupgrader.models.openupgrader_migration.run",
+                "odoo.addons.openupgrader_mail_template.models.openupgrader_migration.run",
                 return_value=Mock(returncode=1, stdout="", stderr="Traceback: boom"),
             ):
                 with self.assertRaises(UserError) as error:

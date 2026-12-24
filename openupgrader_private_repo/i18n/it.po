@@ -1,0 +1,65 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* openupgrader_private_repo
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 14.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 08:52+0000\n"
+"PO-Revision-Date: 2026-12-29 08:52+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: openupgrader_private_repo
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_openupgrader_migration__display_name
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_remote_repo__display_name
+msgid "Display Name"
+msgstr "Nome da visualizzare"
+
+#. module: openupgrader_private_repo
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_remote_repo__github_token
+msgid "Git Token"
+msgstr "Token Git"
+
+#. module: openupgrader_private_repo
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_remote_repo__github_user
+msgid "Git User"
+msgstr "User Git"
+
+#. module: openupgrader_private_repo
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_openupgrader_migration__id
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_remote_repo__id
+msgid "ID"
+msgstr "ID"
+
+#. module: openupgrader_private_repo
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_openupgrader_migration____last_update
+#: model:ir.model.fields,field_description:openupgrader_private_repo.field_remote_repo____last_update
+msgid "Last Modified on"
+msgstr "Data di ultima modifica"
+
+#. module: openupgrader_private_repo
+#: model:ir.model,name:openupgrader_private_repo.model_openupgrader_migration
+msgid "OpenUpgrader Migration"
+msgstr "Migrazione OpenUpgrader"
+
+#. module: openupgrader_private_repo
+#: model:ir.model,name:openupgrader_private_repo.model_remote_repo
+msgid "Remote Repo"
+msgstr "Repository remoto"
+
+#. module: openupgrader_private_repo
+#: model:ir.actions.act_window,name:openupgrader_private_repo.action_remote_repo
+#: model:ir.ui.menu,name:openupgrader_private_repo.menu_remote_repo
+msgid "Remote Repositories"
+msgstr "Repository remoti"
+
+#. module: openupgrader_private_repo
+#: model_terms:ir.ui.view,arch_db:openupgrader_private_repo.view_remote_repo_form
+msgid "Remote Repository"
+msgstr "Repository remoto"

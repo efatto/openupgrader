@@ -57,13 +57,7 @@ Standard procedure (UI)
 3. Create one config per version and press ``Create virtualenv`` on each of
    them (or ``Create all envs`` on the migration).
 4. Press ``Auto migration``.
-5. When the state is ``done``, press ``Fix mail templates`` if the YML
-   recipe did not already convert the mail bodies (see
-   `Mail templates of a migrated database`_): the button is visible as soon
-   as the migrated version is the target one and it rewrites the bodies of the
-   migrated database.  If the final dump was written before the fix, write it
-   again with ``Dump current migrating database``.
-6. Restore the final dump ``database.<target>.dump`` on the target server.  The
+5. Restore the final dump ``database.<target>.dump`` on the target server.  The
    per-version ``done`` state also confirms that the final end-migration dump
    has been written exactly once.
 
@@ -118,6 +112,18 @@ Useful variations::
 
     # open a shell on the driver DB
     tests/migration_kit/run_migration.sh shell
+
+Upgrading from a pre-split openupgrader
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The data of the fields moved from ``openupgrader`` to the specific modules
+(website names, mail template fix log, backup links and private repository
+user) is saved in ``openupgrader_pre_split_backup`` by the base module
+migration and restored by the ``post_init_hook`` of each module. The migration
+schedules those modules for installation in the same upgrade run, as the old
+module already provided their features: remove the ones you do not use after
+the upgrade. The private repository token is never saved and must be entered
+again.
 
 YML configuration reference
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -186,47 +192,6 @@ Notes:
   ``config_file_path`` + ``button_reload_config_file`` to reload after an
   edit (the path takes precedence over the uploaded file).
 
-Mail templates of a migrated database
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-From Odoo 16.0 the mail bodies are rendered by QWeb only, and a ``t-*``
-attribute holds a **python** expression.  A body migrated from 15.0 or less
-keeps the Jinja syntax of the old engine -- ``|selectattr('type', 'equalto',
-'pet')``, ``|map(attribute='name')``, ``|join(', ')``, ``|length`` -- and QWeb
-resolves those names in its ``values`` namespace, so the template raises at
-render time (``TypeError: 'NoneType' object is not callable``) instead of
-being sent; a leftover ``${expr}`` is printed verbatim in the email.
-
-``Fix mail templates`` (the ``button_fix_mail_templates()`` method) rewrites
-those expressions with ``odoo shell`` on the migrated database of the target
-version, so the translated ``Html`` fields are written by the ORM of the
-version that renders them.  It only replaces the value of the ``t-*``
-attributes, it saves the original bodies under
-``<folder>/mail_template_qweb/<version>/<db>_migrate/`` (with the
-``index.json`` used by ``/workspace/tools/fix_mail_templates_qweb.py``
-``MODE=restore``), and it is idempotent: run it again after a partial
-failure.  It also rewrites a leftover ``${expr}`` into ``<t t-out="expr">``
-when the placeholder sits in a text node (the usual case, e.g.
-``Gentile ${object.name},``); a placeholder inside an attribute (``href="/p/${x}"``)
-needs ``t-att-*`` and is reported instead.  ``|safe`` and ``|list`` are
-converted too: the former turns the directive into the deprecated but working
-``t-raw`` (``t-out`` escapes the value), the latter becomes a comprehension
-because ``list()`` is not in the QWeb namespace.  Filters it does not know
-(``striptags``, ``truncate``, ``format``, date filters) are reported in
-``mail_template_fix_log`` together with the offending expression, and left
-untouched.
-
-The same conversion can be run without the UI, on the migrated database, with
-the python of the target version::
-
-    <target venv>/bin/python <target odoo>/odoo-bin shell -d <db>_migrate \
-        --no-http <<'EOF'
-    exec(open('/path/to/openupgrader/mail_template_qweb.py').read())
-    main(env)
-    env.cr.commit()
-    EOF
-
-
 Making repeated tests fast
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -235,10 +200,9 @@ Making repeated tests fast
    environments: keep the ``folder`` between runs and only rebuild the
    version whose configuration really changed
    (``OPENUPGRADER_FORCE_ENV=1 OPENUPGRADER_VERSIONS=17.0``).
-#. **Install addons in one batch.**  Configure the private index through
-   ``PIP_EXTRA_INDEX_URL``/``UV_INDEX`` so that
-   ``_install_modules_batch`` resolves all modules in a single
-   ``uv pip install`` instead of one call per module.
+#. **Install addons in one batch.**  The addons are resolved from the default
+   PyPI index in a single ``uv pip install``; only a failing batch is retried
+   one module at a time.
 #. **Dump each version.**  Keep ``dump_each_version_database`` enabled: a
    broken step can be resumed with ``button_restore_last_database()``
    instead of replaying 14 -> 15 -> 16 again.
@@ -289,8 +253,6 @@ Handy methods (all callable from ``odoo-bin shell``)
     run one migration step (used by the cron);
 ``mig.button_prepare_for_migration()``
     run the pre-migration SQL fixes, uninstalls and cleanup;
-``mig.button_fix_mail_templates()``
-    convert the Jinja filters left in the mail templates into QWeb;
 ``mig.button_dump_current_database()``
     dump the migrated DB for the current version;
 ``mig.button_restore_last_database()``

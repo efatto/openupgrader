@@ -1,0 +1,101 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* openupgrader_mail_template
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 14.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-29 08:52+0000\n"
+"PO-Revision-Date: 2026-12-29 08:52+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: openupgrader_mail_template
+#: model:ir.model.fields,field_description:openupgrader_mail_template.field_openupgrader_migration__display_name
+msgid "Display Name"
+msgstr "Nome da visualizzare"
+
+#. module: openupgrader_mail_template
+#: model_terms:ir.ui.view,arch_db:openupgrader_mail_template.view_openupgrader_migration_form
+msgid "Fix mail templates"
+msgstr "Correggi i template email"
+
+#. module: openupgrader_mail_template
+#: code:addons/openupgrader_mail_template/models/openupgrader_migration.py:0
+#, python-format
+msgid ""
+"Fixing the mail templates of %(db)s failed (exit code %(code)s), see the log"
+" of the migration folder: %(output)s"
+msgstr ""
+"Correzione dei template email di %(db)s fallita (exit code %(code)s), vedi "
+"il log della cartella di migrazione: %(output)s"
+
+#. module: openupgrader_mail_template
+#: model:ir.model.fields,field_description:openupgrader_mail_template.field_openupgrader_migration__id
+msgid "ID"
+msgstr "ID"
+
+#. module: openupgrader_mail_template
+#: model:ir.model.fields,field_description:openupgrader_mail_template.field_openupgrader_migration____last_update
+msgid "Last Modified on"
+msgstr "Data di ultima modifica"
+
+#. module: openupgrader_mail_template
+#: code:addons/openupgrader_mail_template/models/openupgrader_migration.py:0
+#: model_terms:ir.ui.view,arch_db:openupgrader_mail_template.view_openupgrader_migration_form
+#, python-format
+msgid "Mail templates"
+msgstr "Template email"
+
+#. module: openupgrader_mail_template
+#: code:addons/openupgrader_mail_template/models/openupgrader_migration.py:0
+#, python-format
+msgid "Mail templates checked"
+msgstr "Template email verificati"
+
+#. module: openupgrader_mail_template
+#: model:ir.model.fields,field_description:openupgrader_mail_template.field_openupgrader_migration__mail_template_fix_log
+msgid "Mail templates fix log"
+msgstr "Log correzione template email"
+
+#. module: openupgrader_mail_template
+#: code:addons/openupgrader_mail_template/models/openupgrader_migration.py:0
+#, python-format
+msgid "No migrated version: run the migration before fixing its templates."
+msgstr ""
+"Nessuna versione migrata: esegui la migrazione prima di correggere i "
+"template."
+
+#. module: openupgrader_mail_template
+#: code:addons/openupgrader_mail_template/models/openupgrader_migration.py:0
+#, python-format
+msgid "Nothing to convert."
+msgstr "Niente da convertire."
+
+#. module: openupgrader_mail_template
+#: model:ir.model,name:openupgrader_mail_template.model_openupgrader_migration
+msgid "OpenUpgrader Migration"
+msgstr "Migrazione OpenUpgrader"
+
+#. module: openupgrader_mail_template
+#: model:ir.model.fields,help:openupgrader_mail_template.field_openupgrader_migration__mail_template_fix_log
+msgid "Result of the last execution of 'Fix mail templates'."
+msgstr "Risultato dell'ultima esecuzione di 'Correggi template email'."
+
+#. module: openupgrader_mail_template
+#: model_terms:ir.ui.view,arch_db:openupgrader_mail_template.view_openupgrader_migration_form
+msgid ""
+"Rewrite the Jinja filters and tests left in the mail templates of the "
+"migrated database: QWeb does not support them and the templates fail at send"
+" time. Run it when the migration is over; it is idempotent and the original "
+"bodies are saved in the migration folder."
+msgstr ""
+"Riscrive i filtri e i test Jinja rimasti nei template email del database "
+"migrato: QWeb non li supporta e i template falliscono all'invio. Eseguilo a "
+"migrazione conclusa; è idempotente e i corpi originali vengono salvati nella"
+" cartella di migrazione."
