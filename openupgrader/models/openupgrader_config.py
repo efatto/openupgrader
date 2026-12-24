@@ -1,5 +1,4 @@
 import base64
-import configparser
 import glob
 import importlib.util
 import json
@@ -18,7 +17,6 @@ from odoo.exceptions import ValidationError
 from odoo.tools.safe_eval import safe_eval
 
 from .tools import (
-    _check_oca_authorship,
     _get_install_failed_modules_from_migration_state_file,
     _get_migration_retry_number_from_migration_state_file,
     _get_retry_number_from_migration_state_file,
@@ -29,20 +27,7 @@ from .tools import (
 logger = logging.getLogger(__name__)
 
 
-def _get_pip_extra_index_url():
-    """Return the private pip index URL from the env or from pip.conf."""
-    pip_extra_index_url = os.environ.get("PIP_EXTRA_INDEX_URL")
-    if not pip_extra_index_url:
-        pip_conf_path = os.path.join(os.path.expanduser("~"), ".pip", "pip.conf")
-        if os.path.isfile(pip_conf_path):
-            config = configparser.ConfigParser()
-            config.read(pip_conf_path)
-            if config.has_option("global", "extra-index-url"):
-                pip_extra_index_url = config.get("global", "extra-index-url")
-    return pip_extra_index_url
-
-
-def _get_env_for_subprocess(folder, py_version):
+def _get_env_for_subprocess(folder, py_version, extra_index_url=None):
     env_for_subprocess = os.environ.copy()
     env_folder = os.path.join(folder, ".venv")
     env_for_subprocess["VIRTUAL_ENV"] = env_folder
@@ -53,17 +38,16 @@ def _get_env_for_subprocess(folder, py_version):
     # extracted; users can opt out by setting the variable explicitly.
     env_for_subprocess.setdefault("UV_LEGACY_TAR_BACKEND", "1")
     env_for_subprocess["PYTHONPATH"] = os.path.join(env_folder, "bin", "python")
-    # If there is a PIP_EXTRA_INDEX_URL in local env, put in the pyenv
-    pip_extra_index_url = _get_pip_extra_index_url()
-    if pip_extra_index_url:
-        env_for_subprocess["UV_INDEX"] = pip_extra_index_url
-        env_for_subprocess["PIP_EXTRA_INDEX_URL"] = pip_extra_index_url
+    if extra_index_url:
+        env_for_subprocess["UV_INDEX"] = extra_index_url
+        env_for_subprocess["PIP_EXTRA_INDEX_URL"] = extra_index_url
     env_for_subprocess["PATH"] = ":".join(
         [
             env_folder,
             os.path.join(env_folder, "bin"),
             "/bin",
             "/usr/bin",
+            "/usr/local/bin",
             os.path.join(os.path.expanduser("~"), ".local", "bin"),
         ]
     )
@@ -76,19 +60,19 @@ def _get_env_for_subprocess(folder, py_version):
     return env_for_subprocess
 
 
-def _create_python_venv(venv_path, py_version):
-    subprocess_env = _get_env_for_subprocess(venv_path, py_version)
+def _create_python_venv(venv_path, py_version, extra_index_url=None):
+    subprocess_env = _get_env_for_subprocess(venv_path, py_version, extra_index_url)
     # Copy some pip configuration files that could exist in local to the python venv
     if not os.path.isdir(venv_path):
         run([f"mkdir -p {venv_path}"], shell=True)
-    uv_path = os.path.join(os.path.expanduser("~"), ".local", "bin", "uv")
+    uv_path = shutil.which("uv") or os.path.join(
+        os.path.expanduser("~"), ".local", "bin", "uv"
+    )
     if not os.path.isfile(uv_path):
-        run(
-            "curl -LsSf https://astral.sh/uv/install.sh | sh",
-            shell=True,
+        raise ValidationError(
+            _("uv is not installed, please install it first: %s") % uv_path
         )
-    if not os.path.isfile(uv_path):
-        raise ValidationError(_("uv is not installed, please install it first!"))
+    subprocess_env["PATH"] = os.path.dirname(uv_path) + ":" + subprocess_env["PATH"]
     commands = []
     pyprojecttoml_path = os.path.join(venv_path, "pyproject.toml")
     if not os.path.isfile(pyprojecttoml_path):
@@ -203,6 +187,18 @@ class OpenupgraderConfig(models.Model):
     _name = "openupgrader.config"
     _description = "OpenUpgrader config"
 
+    def _get_pip_extra_index_url(self):
+        """Return the extra pip index URL to pass to uv, if configured.
+
+        The base module always installs from the default PyPI index; the
+        private index is provided by ``openupgrader_private_pip``.
+        """
+        return ""
+
+    def _get_pip_index_strategy(self):
+        """Return the uv index strategy for multiple indexes, if needed."""
+        return ""
+
     name = fields.Selection(
         string="Odoo Version name",
         selection=[
@@ -268,11 +264,6 @@ class OpenupgraderConfig(models.Model):
         help="Extra Odoo modules to be installed via pip",
         ondelete="cascade",
         copy=False,
-    )
-    db_backup_id = fields.Many2one(
-        comodel_name="db.backup",
-        string="Database Backup",
-        domain=[("is_migration_backup", "=", True)],
     )
     sql_after_migration_command_ids = fields.One2many(
         comodel_name="sql.update.command",
@@ -472,15 +463,14 @@ class OpenupgraderConfig(models.Model):
         lines.append("[tool.uv]")
         # the project itself is not a package, only its dependencies matter
         lines.append("package = false")
+        index_strategy = self._get_pip_index_strategy()
+        if index_strategy:
+            lines.append(f"index-strategy = {self._toml_string(index_strategy)}")
         if override_dependencies:
             lines.append("override-dependencies = [")
             for dependency in override_dependencies:
                 lines.append("    %s," % self._toml_string(dependency))
             lines.append("]")
-        if _get_pip_extra_index_url():
-            # combine the private index and PyPI in a single resolution, as
-            # done by uv pip compile
-            lines.append('index-strategy = "unsafe-best-match"')
         lines.append("")
         lines.append("[tool.uv.sources]")
         lines.append(
@@ -523,7 +513,9 @@ class OpenupgraderConfig(models.Model):
         (astral-sh/uv#21743).
         """
         if subprocess_env is None:
-            subprocess_env = _get_env_for_subprocess(venv_path, self.python_version)
+            subprocess_env = _get_env_for_subprocess(
+                venv_path, self.python_version, self._get_pip_extra_index_url()
+            )
         uv_env = subprocess_env.copy()
         if platform.machine().lower() in ("aarch64", "arm64"):
             # AWS-LC uses the aarch64 RNDR instruction without retrying a
@@ -649,38 +641,11 @@ class OpenupgraderConfig(models.Model):
         self.ensure_one()
         self.update_migration_state_file(install_failed_modules=install_failed_modules)
 
-    def _create_db_backup(self, folder):
-        self.ensure_one()
-        if not self.db_backup_id:
-            db_backup_id = self.env["db.backup"].search(
-                [
-                    ("openupgrader_config_id", "=", self.id),
-                    ("is_migration_backup", "=", True),
-                ]
-            )
-            if not db_backup_id:
-                db_backup_id = self.env["db.backup"].create(
-                    {
-                        "openupgrader_config_id": self.id,
-                        "is_migration_backup": True,
-                        "folder": os.path.join(folder, f"openupgrade{self.name}"),
-                        "days_to_keep": 1,
-                        "method": "local",
-                        "backup_format": "zip",
-                    }
-                )
-            self.db_backup_id = db_backup_id
-
     _sql_constraints = [
         (
             "version_unique",
             "unique(name)",
             "This Odoo version already exists!",
-        ),
-        (
-            "db_backup_unique",
-            "unique(db_backup_id)",
-            "This Odoo version already has a backup!",
         ),
     ]
 
@@ -874,7 +839,7 @@ class OpenupgraderConfig(models.Model):
             return os.path.join(venv_path, "odoo", "odoo-bin")
         return os.path.join(venv_path, "repos", "odoo", "odoo-bin")
 
-    def button_create_env(self):  # noqa: C901
+    def button_create_env(self):
         self.ensure_one()
         _migration_state, env_state, _version = self.get_migration_state_from_file()
         if env_state == "updated" or self.env_state == "updated":
@@ -887,7 +852,9 @@ class OpenupgraderConfig(models.Model):
             venv_path = os.path.join(
                 openupgrader_migration.folder, f"openupgrade{self.name}"
             )
-            subprocess_env = _create_python_venv(venv_path, self.python_version)
+            subprocess_env = _create_python_venv(
+                venv_path, self.python_version, self._get_pip_extra_index_url()
+            )
             _set_odoorc(venv_path, self)
             openupgrade_path = os.path.join(venv_path, "odoo")
             odoo_path = (
@@ -1032,7 +999,9 @@ class OpenupgraderConfig(models.Model):
             # no environment yet, create it from scratch
             self.button_create_env()
             return
-        subprocess_env = _get_env_for_subprocess(venv_path, self.python_version)
+        subprocess_env = _get_env_for_subprocess(
+            venv_path, self.python_version, self._get_pip_extra_index_url()
+        )
         openupgrade_path = os.path.join(venv_path, "odoo")
         odoo_path = (
             openupgrade_path
@@ -1418,7 +1387,7 @@ class OpenupgraderConfig(models.Model):
             with open(migration.config_file_path, "rb") as config_file:
                 file_content = config_file.read()
         elif migration.config_file:
-            file_content = base64.decodebytes(migration.config_file)  # noqa
+            file_content = base64.decodebytes(migration.config_file)
         if file_content:
             repos = {}
             try:
@@ -1506,13 +1475,6 @@ class OpenupgraderConfig(models.Model):
         match = re.match(r"^odoo(?:[0-9]+)?-addon-(.+)$", package_name)
         return match.group(1) if match else None
 
-    @staticmethod
-    def _extract_requirement_package_name(requirement):
-        """Extract the package name from a ``Requires-Dist`` entry."""
-        requirement = requirement.split(";", 1)[0].strip()
-        match = re.match(r"^([A-Za-z0-9_.-]+)", requirement)
-        return match.group(1) if match else ""
-
     def _get_installed_addons(self, venv_path):
         """Return the Odoo addon distributions installed in the environment."""
         site_packages = self._get_venv_site_packages(venv_path, self.python_version)
@@ -1541,75 +1503,14 @@ class OpenupgraderConfig(models.Model):
             for addon in self._get_installed_addons(venv_path).values()
         ]
 
-    def _get_missing_addon_dependencies(self, venv_path):
-        """Return same-repository addon dependencies still missing in the env.
-
-        Odoo addon wheels declare their module dependencies as
-        ``odoo*-addon-*`` ``Requires-Dist`` entries. They are normally pulled
-        in by the pip/uv resolver, but this check makes the migration install
-        them explicitly when a dependency was skipped or was not installed by
-        the first resolution.
-        """
-        addons = self._get_installed_addons(venv_path)
-        missing_modules = set()
-        for addon in addons.values():
-            for requirement in addon["requires"]:
-                if "extra" in requirement.replace(" ", "").lower():
-                    # optional/test dependencies are not module dependencies
-                    continue
-                package_name = self._extract_requirement_package_name(requirement)
-                normalized_name = self._canonicalize_package_name(package_name)
-                module_name = self._get_addon_module_from_package_name(normalized_name)
-                if module_name and normalized_name not in addons:
-                    missing_modules.add(module_name)
-        return sorted(missing_modules)
-
-    @staticmethod
-    def _get_pip_index_options(extra_index_url):
-        """Return the index options used to resolve and install packages.
-
-        The private index is passed as ``--index`` and PyPI as the default
-        index, so with ``unsafe-best-match`` the newest version available on
-        either server is selected. If the same version exists on both, the
-        private index wins because it is the first index.
-        PyPI only is kept as a fallback for when the private index is not
-        reachable.
-        """
-        if extra_index_url:
-            return [
-                f"--index {extra_index_url} "
-                "--default-index https://pypi.org/simple "
-                "--index-strategy unsafe-best-match",
-                "--default-index https://pypi.org/simple",
-            ]
-        return ["--default-index https://pypi.org/simple"]
-
-    @classmethod
-    def _get_module_index_options(cls, extra_index_url, oca_package_found):
-        """Return index options for installing one Odoo addon package.
-
-        The private index is always tried first. PyPI is added only for
-        packages verified as OCA-authored, because PyPI may contain a
-        non-OCA package with the same name and a higher version. With both
-        indexes, ``unsafe-best-match`` selects the newest version while the
-        private index wins when the same version exists on both servers.
-        """
-        if not extra_index_url:
-            if oca_package_found:
-                return ["--default-index https://pypi.org/simple"]
-            return []
-        if oca_package_found:
-            return cls._get_pip_index_options(extra_index_url)
-        return [f"--default-index {extra_index_url}"]
-
     def _get_odoo_stub_override(self, venv_path):
         """Create a local stub ``odoo`` package used as a compile override.
 
         Odoo is installed from source in editable mode and is not published on
-        PyPI, so ``uv pip compile`` can not resolve the ``odoo`` requirement of
-        the OCA addons. A minimal local package named ``odoo`` is referenced as
-        an override and excluded from the compiled output, so the real Odoo is
-        never installed nor replaced.
+        PyPI, so uv can not resolve the ``odoo`` requirement of the addons. A
+        minimal local package named ``odoo`` is referenced as an override and
+        excluded from the resolved output, so the real Odoo is never installed
+        nor replaced.
         """
         stub_path = os.path.join(venv_path, ".openupgrader_odoo_stub")
         os.makedirs(stub_path, exist_ok=True)
@@ -1621,388 +1522,103 @@ class OpenupgraderConfig(models.Model):
         return overrides_path
 
     def _get_odoo_requirements_file(self, venv_path):
-        """Return the Odoo requirements used as compile constraints if any."""
-        if self.odoo_is_openupgrade:
-            odoo_path = os.path.join(venv_path, "odoo")
-        else:
-            odoo_path = os.path.join(venv_path, "repos", "odoo")
+        """Return the Odoo requirements used as pip constraints, if any."""
+        odoo_path = (
+            os.path.join(venv_path, "odoo")
+            if self.odoo_is_openupgrade
+            else os.path.join(venv_path, "repos", "odoo")
+        )
         requirements_path = os.path.join(odoo_path, "requirements.txt")
         return requirements_path if os.path.isfile(requirements_path) else None
 
-    def _compile_requirements(self, seed_lines, venv_path, extra_index_url, pip_env):
-        """Resolve ``seed_lines`` into a pinned requirements file.
+    def install_pip_modules(self, module_names, **kwargs):
+        """Install the Odoo addons of ``module_names`` from the default index.
 
-        The resolution is first attempted with the Odoo requirements as
-        constraints, in order to keep the dependency set consistent with the
-        installed environment, and without constraints as a fallback.
+        Every non-core module is installed as an ``odoo*-addon-*`` package. The
+        packages are installed in one batch first, then one by one so that a
+        missing or not installable addon does not block the others.
+
+        :return: dict ``{module_name: "installed"|"not_installed"}``
         """
-        in_path = os.path.join(venv_path, ".openupgrader_dependencies.in")
-        pins_path = os.path.join(venv_path, ".openupgrader_dependencies.txt")
-        with open(in_path, "w") as seed_file:
-            seed_file.write("\n".join(seed_lines) + "\n")
-        overrides_path = self._get_odoo_stub_override(venv_path)
-        constraints = self._get_odoo_requirements_file(venv_path)
-        if constraints:
-            constraint_options = [f"--constraints {constraints}", ""]
-        else:
-            constraint_options = [""]
-        short_version = ".".join(self.python_version.split(".")[:2])
-        for index_options in self._get_pip_index_options(extra_index_url):
-            for constraint_option in constraint_options:
-                parts = [
-                    "uv pip compile --quiet",
-                    f"--python-version {short_version}",
-                    f"--overrides {overrides_path}",
-                    "--no-emit-package odoo",
-                ]
-                if constraint_option:
-                    parts.append(constraint_option)
-                parts.append(index_options)
-                parts.append(f"-o {pins_path} {in_path}")
-                command = " ".join(parts)
-                if os.path.isfile(pins_path):
-                    os.remove(pins_path)
-                process = Popen(
-                    command,
-                    cwd=venv_path,
-                    shell=True,
-                    stdout=PIPE,
-                    stderr=PIPE,
-                    env=pip_env,
-                )
-                _stdout, stderr = process.communicate()
-                if process.returncode == 0:
-                    return pins_path, index_options
-                logger.info(
-                    "Unable to resolve dependencies with '%s': %s",
-                    command,
-                    stderr.decode().strip() if stderr else "",
-                )
-        logger.warning("Unable to resolve dependencies for %s", seed_lines)
-        return None, None
-
-    def _install_missing_dependencies(
-        self, root_names, venv_path, extra_index_url, pip_env
-    ):
-        """Resolve and install the Python dependencies of ``root_names``.
-
-        The dependency closure of the installed addons is resolved with
-        ``uv pip compile`` and the resulting pinned set is installed with
-        ``uv pip install --no-deps``. Resolving first yields a consistent set
-        of versions, while installing with ``--no-deps`` ensures the private
-        index can not shadow a dependency such as ``pymssql<=2.2.5``.
-        """
-        site_packages = self._get_venv_site_packages(venv_path, self.python_version)
-        if not site_packages:
-            logger.warning(
-                "Unable to find site-packages in %s, skipping dependencies",
-                venv_path,
-            )
-            return False
-        installed_versions = self._get_installed_versions(site_packages)
-        seed_lines = []
-        for name in root_names:
-            version = installed_versions.get(self._canonicalize_package_name(name))
-            seed_lines.append(f"{name}=={version}" if version else name)
-        pins_path, index_options = self._compile_requirements(
-            seed_lines, venv_path, extra_index_url, pip_env
-        )
-        if not pins_path:
-            return False
-        command = f"uv pip install --no-deps {index_options} -r {pins_path}"
-        process = Popen(command, cwd=venv_path, shell=True, env=pip_env)
-        process.wait()
-        return process.returncode == 0
-
-    @staticmethod
-    def _normalize_package_name(name):
-        """Normalize a distribution name the same way uv/PyPI do."""
-        return name.lower().replace("_", "-")
-
-    def _install_modules_batch(
-        self,
-        modules_to_install,
-        requirement_by_module,
-        venv_path,
-        extra_index_url,
-        pip_env,
-        oca_package_found_by_module,
-    ):
-        """Install as many modules as possible in one resolution.
-
-        Modules are grouped by authorship: PyPI is used only for OCA-authored
-        packages, while non-OCA modules are installed from the private index
-        only. In both groups the private index comes first, so it wins on
-        equal versions, while OCA modules can still get a newer version from
-        PyPI.
-
-        ``modules_to_install`` is updated in place: the modules installed by
-        the batch are marked ``installed_from_extra``, while the modules that
-        are not available on the allowed indexes are left as ``not_installed``
-        so that the per-module fallback can handle them. A single batch avoids
-        one install (and one dependency compile) per module, which dominates
-        the migration time on large module sets.
-        """
-        if not extra_index_url or not modules_to_install:
-            return set()
-        module_by_normalized_pkg = {
-            self._normalize_package_name(
-                requirement_by_module[module].split("==")[0]
-            ): module
-            for module in modules_to_install
-        }
-        pending_by_oca = {True: {}, False: {}}
-        for module in modules_to_install:
-            pending_by_oca[bool(oca_package_found_by_module.get(module))][
-                module
-            ] = requirement_by_module[module]
-        installed_modules = set()
-        for oca_package_found in (True, False):
-            pending = pending_by_oca[oca_package_found]
-            if not pending:
-                continue
-            index_options = self._get_module_index_options(
-                extra_index_url, oca_package_found
-            )[0]
-            while pending:
-                requirements = list(pending.values())
-                reinstall_options = " ".join(
-                    f"--reinstall-package {requirement.split('==')[0]}"
-                    for requirement in requirements
-                )
-                command = (
-                    f"uv pip install {index_options} "
-                    "--no-deps --upgrade --prerelease=allow "
-                    f"{reinstall_options} " + " ".join(requirements)
-                )
-                logger.info(
-                    "Installing %s %s modules in one batch",
-                    len(pending),
-                    "OCA" if oca_package_found else "private-index",
-                )
-                process = Popen(
-                    command,
-                    cwd=venv_path,
-                    shell=True,
-                    stderr=PIPE,
-                    env=pip_env,
-                )
-                stderr = process.communicate()[1] or b""
-                if process.returncode == 0:
-                    for module in pending:
-                        modules_to_install[module] = "installed_from_extra"
-                    installed_modules.update(pending)
-                    pending = {}
-                    break
-                error_text = stderr.decode(errors="replace").lower()
-                missing_normalized = set(
-                    re.findall(r"odoo(?:1[0-9])?-addon-[a-z0-9][a-z0-9-]*", error_text)
-                )
-                removed = False
-                for normalized in missing_normalized:
-                    module = module_by_normalized_pkg.get(normalized)
-                    if module and module in pending:
-                        logger.info(
-                            "Module %s is not available on the allowed indexes, "
-                            "leaving it to the per-module fallback",
-                            module,
-                        )
-                        pending.pop(module)
-                        removed = True
-                if not removed:
-                    logger.info(
-                        "Unable to install the index batch (%s modules), "
-                        "falling back to per-module installation. uv output: %s",
-                        len(pending),
-                        error_text.strip()[:2000],
-                    )
-                    break
-        return installed_modules
-
-    def install_pip_modules(self, module_names, _install_dependencies=True):  # noqa C901
         self.ensure_one()
         if not isinstance(module_names, list):
             module_names = [module_names]
-        logger.info("Installing Odoo modules with pip: %s" % str(module_names))
+        logger.info("Installing Odoo modules with pip: %s", module_names)
         odoo_version_int = int(self.name.split(".")[0])
         venv_path = os.path.join(
             self.openupgrader_migration_id.folder, f"openupgrade{self.name}"
         )
-        subprocess_env = _get_env_for_subprocess(venv_path, self.python_version)
-        # try to install with pip and log error if it fails
-        not_installable_modules = []
-        if not self.core_modules:
-            core_modules = []
-        else:
-            core_modules = safe_eval(self.core_modules)
-        uninstall_before = self.module_to_uninstall_before_migration_ids
-        uninstall_before_names = uninstall_before.mapped("name")
-        uninstall_after_names = self.module_to_uninstall_after_migration_ids.mapped(
-            "name"
+        subprocess_env = _get_env_for_subprocess(
+            venv_path, self.python_version, self._get_pip_extra_index_url()
         )
-        extra_index_url = subprocess_env.get("UV_INDEX")
-        pip_env = subprocess_env.copy()
-        # Avoid conflicts between UV_INDEX and --default-index.
-        pip_env.pop("UV_INDEX", None)
-        release_val = odoo_version_int if odoo_version_int < 15 else ""
-        version_val = f"=={self.name}.*" if odoo_version_int >= 15 else ""
-        # exclude core modules and modules to be uninstalled
-        # before/after migration
+        core_modules = safe_eval(self.core_modules) if self.core_modules else set()
+        uninstall_names = set(
+            self.module_to_uninstall_before_migration_ids.mapped("name")
+        ) | set(self.module_to_uninstall_after_migration_ids.mapped("name"))
         modules_to_install = {
-            name: "not_installed"
+            name
             for name in module_names
-            if name not in core_modules
-            and name not in uninstall_before_names
-            and name not in uninstall_after_names
+            if name not in core_modules and name not in uninstall_names
         }
-        requirement_by_module = {
-            name: f"odoo{release_val}-addon-{name}{version_val}"
-            for name in modules_to_install
+        if not modules_to_install:
+            return {}
+        release = odoo_version_int if odoo_version_int < 15 else ""
+        version = f"=={self.name}.*" if odoo_version_int >= 15 else ""
+        requirements = {
+            name: f"odoo{release}-addon-{name}{version}" for name in modules_to_install
         }
-        # PyPI may contain a non-OCA package with the same addon name, so it
-        # is allowed only for packages whose PyPI metadata identifies OCA as
-        # the author.
-        oca_package_found_by_module = {
-            name: _check_oca_authorship(f"odoo{release_val}-addon-{name}", self.name)
-            for name in modules_to_install
-        }
-        # Install the modules in batches, then resolve their dependencies in
-        # one pass. This is much faster than one install + one compile per
-        # module on large module sets.
-        batch_installed = self._install_modules_batch(
-            modules_to_install,
-            requirement_by_module,
-            venv_path,
-            extra_index_url,
-            pip_env,
-            oca_package_found_by_module,
+        constraints = self._get_odoo_requirements_file(venv_path)
+        constraint_option = f"--constraints {constraints} " if constraints else ""
+        overrides = self._get_odoo_stub_override(venv_path)
+        upgrade_option = " ".join(
+            f"--upgrade-package {self._extract_package_name(requirement)}"
+            for requirement in sorted(requirements.values())
         )
-        if batch_installed and not self._install_missing_dependencies(
-            [f"odoo{release_val}-addon-{name}" for name in batch_installed],
-            venv_path,
-            extra_index_url,
-            pip_env,
-        ):
-            logger.warning(
-                "Batch dependency resolution failed for %s modules, "
-                "retrying them one by one",
-                len(batch_installed),
+        command = (
+            "uv pip install --prerelease=allow "
+            f"--overrides {overrides} {constraint_option}{upgrade_option} "
+            + " ".join(sorted(requirements.values()))
+        )
+        process = Popen(
+            command,
+            cwd=venv_path,
+            shell=True,
+            stderr=PIPE,
+            env=subprocess_env,
+        )
+        stderr = process.communicate()[1] or b""
+        if process.returncode == 0:
+            result = {name: "installed" for name in modules_to_install}
+        else:
+            logger.info(
+                "Unable to install the %s addon(s) in one batch, retrying "
+                "them one by one. uv output: %s",
+                len(requirements),
+                stderr.decode(errors="replace").strip()[:2000],
             )
-            for name in batch_installed:
-                modules_to_install[name] = "not_installed"
-            batch_installed = set()
-        for name in modules_to_install:
-            if modules_to_install[name] != "not_installed":
-                continue
-            base_pkg_name = f"odoo{release_val}-addon-{name}"
-            pkg_name = requirement_by_module[name]
-            installed = False
-            index_options_list = self._get_module_index_options(
-                extra_index_url, oca_package_found_by_module[name]
-            )
-            for attempt, index_options in enumerate(index_options_list):
-                command = (
-                    f"uv pip install {index_options} "
-                    "--no-deps --upgrade "
-                    f"--reinstall-package {base_pkg_name} "
-                    f"--prerelease=allow {pkg_name}"
-                )
-                logger.info(
-                    "Installing module %s with index options %s (attempt %s/%s): " "%s",
-                    name,
-                    index_options,
-                    attempt + 1,
-                    len(index_options_list),
-                    command,
-                )
+            result = {}
+            for name, requirement in sorted(requirements.items()):
+                package_name = self._extract_package_name(requirement)
                 process = Popen(
-                    command,
+                    "uv pip install --prerelease=allow "
+                    f"--overrides {overrides} {constraint_option}"
+                    f"--upgrade-package {package_name} {requirement}",
                     cwd=venv_path,
                     shell=True,
                     stderr=PIPE,
-                    env=pip_env,
+                    env=subprocess_env,
                 )
                 stderr = process.communicate()[1] or b""
                 if process.returncode == 0:
-                    installed = True
-                    modules_to_install[name] = (
-                        "installed_from_extra" if attempt == 0 else "installed_oca"
-                    )
-                    logger.info(
-                        "Odoo module %s installed successfully with index "
-                        "options %s",
-                        name,
-                        index_options,
-                    )
-                    break
-                log_texts = [
-                    log_line.decode(errors="replace").lower()
-                    for log_line in stderr.splitlines()
-                ]
-                if any("no solution found" in log_text for log_text in log_texts):
-                    logger.info(
-                        "Module %s not found with uv pip installer: %s",
-                        name,
-                        "\n".join(log_texts),
-                    )
-                elif any("pkg_resources" in log_text for log_text in log_texts):
-                    logger.info(
-                        "Module %s not installable for setuptools error: %s",
-                        name,
-                        "\n".join(log_texts),
-                    )
+                    result[name] = "installed"
                 else:
-                    logger.warning(
-                        "Failed to install module %s with index options %s: %s",
-                        name,
-                        index_options,
-                        "\n".join(log_texts)[:2000],
-                    )
-
-            # Resolve the dependencies of the just installed distribution with
-            # uv pip compile and install the pinned result with --no-deps. This
-            # avoids the private index shadowing a dependency (e.g.
-            # pymssql<=2.2.5) and gives a consistent set of versions.
-            if installed:
-                if self._install_missing_dependencies(
-                    [base_pkg_name], venv_path, extra_index_url, pip_env
-                ):
+                    result[name] = "not_installed"
                     logger.info(
-                        "Odoo module %s installed with its dependencies",
+                        "Module %s not installable for %s: %s",
                         name,
+                        self.name,
+                        stderr.decode(errors="replace").strip()[:2000],
                     )
-                else:
-                    modules_to_install[name] = "not_installed"
-                    logger.warning(
-                        "Failed to install dependencies for module %s",
-                        name,
-                    )
-
-            if modules_to_install[name] == "not_installed":
-                logger.info(
-                    "Module %s not installable for %s",
-                    name,
-                    self.name,
-                )
-                not_installable_modules.append(name)
-        # Install addon dependencies from the same repository explicitly: a
-        # module wheel declares them as ``odoo*-addon-*`` requirements, but
-        # they can be skipped by a partial resolution or by an older wheel.
-        if _install_dependencies:
-            missing_addons = self._get_missing_addon_dependencies(venv_path)
-            if missing_addons:
-                logger.info(
-                    "Installing addon dependencies from the same repositories: %s",
-                    missing_addons,
-                )
-                modules_to_install.update(
-                    self.install_pip_modules(
-                        missing_addons, _install_dependencies=False
-                    )
-                )
-        # Persist every installed addon (including same-repository
-        # dependencies) so they become part of the project and are not
-        # removed by a plain ``uv sync``.
         self._record_addon_requirements(
             venv_path,
             self._get_installed_addon_requirements(venv_path),
@@ -2014,4 +1630,4 @@ class OpenupgraderConfig(models.Model):
             else os.path.join(venv_path, "repos", "odoo")
         )
         self._write_uv_pyproject(venv_path, odoo_path)
-        return modules_to_install
+        return result

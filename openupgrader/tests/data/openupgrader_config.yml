@@ -3,7 +3,6 @@
   - pip_requirements:
       - openupgradelib@git+https://github.com/OCA/openupgradelib.git@master#egg=openupgradelib
       - odoorpc
-      - pysftp
       - PyYAML
   - odoo: "https://github.com/OCA/OCB.git 19.0"
   - odoo_pip_requirements:

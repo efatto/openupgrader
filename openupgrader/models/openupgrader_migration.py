@@ -10,7 +10,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 from subprocess import PIPE, Popen, run
-from urllib.parse import urlsplit
 
 import odoorpc
 
@@ -19,7 +18,6 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools import config
 from odoo.tools.safe_eval import safe_eval
 
-from .. import mail_template_qweb, purge
 from .openupgrader_config import _get_env_for_subprocess
 from .tools import (
     _get_log_path,
@@ -31,7 +29,6 @@ from .tools import (
     _get_odoo_process_state,
     _get_opener,
     _get_pid_listening_on_port,
-    _get_replace_text_sql,
     _init_migration_state_file,
     _process_uses_database,
     _sql_quote,
@@ -136,23 +133,6 @@ class OpenupgraderMigration(models.Model):
         string="Database name",
         readonly=True,
         default=lambda self: self.env.cr.dbname,
-    )
-    old_website_name = fields.Char(
-        string="Old website name",
-        default=lambda self: self._get_old_website_name(),
-        help="Website hostname detected from the current Odoo instance "
-        "(web.base.url, then website.domain). It can be edited if needed. "
-        "If the current name contains 'test' string, the occurrences without this "
-        "string will be replaced too.",
-    )
-    new_website_name = fields.Char(
-        string="New website name",
-        compute="_compute_new_website_name",
-        store=True,
-        readonly=False,
-        help="Website hostname to use after migration. It is pre-filled from "
-        "the old website name by adding 'migr' to its first dot-separated "
-        "part, e.g. odoo.mysite.it -> odoomigr.mysite.it. It can be edited.",
     )
     db_user = fields.Char(string="Odoo user", default="admin")
     db_password = fields.Char(string="Odoo password", default="admin")
@@ -267,11 +247,6 @@ class OpenupgraderMigration(models.Model):
     migration_warning_log = fields.Text(string="Migration warnings in log")
     migration_error_log = fields.Text(string="Migration errors in log")
     pending_modules = fields.Text(string="Pending modules set as uninstalled")
-    mail_template_fix_log = fields.Text(
-        string="Mail templates fix log",
-        readonly=True,
-        help="Result of the last execution of 'Fix mail templates'.",
-    )
     uninstalled_modules = fields.Text(string="Uninstalled modules")
     uninstallable_modules = fields.Text(string="Uninstallable modules")
     not_autoinstallable_modules = fields.Text(
@@ -1061,7 +1036,7 @@ class OpenupgraderMigration(models.Model):
                     skipped_modules,
                 )
             if modules:
-                logger.info(f"Installing missing modules {str(modules)}")
+                logger.info(f"Installing missing modules {modules!s}")
                 config_id.install_pip_modules(modules)
         except ValueError:
             logger.info(
@@ -1138,7 +1113,9 @@ class OpenupgraderMigration(models.Model):
         extra_addons_path = f",{folder}/repos/odoo/odoo/addons,{folder}/odoo"
         if 9 < version_float < 14:
             extra_addons_path = f",{folder}/odoo/odoo/addons"
-        subprocess_env = _get_env_for_subprocess(folder, config_id.python_version)
+        subprocess_env = _get_env_for_subprocess(
+            folder, config_id.python_version, config_id._get_pip_extra_index_url()
+        )
         # identify the connections of the migration instance in pg_stat_activity
         # (Odoo >= 16 overrides application_name from ODOO_PGAPPNAME)
         subprocess_env["PGAPPNAME"] = subprocess_env[
@@ -1296,13 +1273,6 @@ class OpenupgraderMigration(models.Model):
             )
         )
 
-    def button_backup_migration(self):
-        if not self.current_config_id:
-            raise UserError(_("Current version is required!"))
-        if not self.current_config_id.db_backup_id:
-            self.current_config_id._create_db_backup(folder=self.folder)
-        self.current_config_id.db_backup_id.action_backup_migration()
-
     def get_filestore_path(self):
         # get filestore migrated instance path
         filestore_path = os.path.join(
@@ -1327,13 +1297,7 @@ class OpenupgraderMigration(models.Model):
             version_name,
         )
         if migrated:
-            # never ship the temporary purge indexes in the dump, even when the
-            # purge step was skipped or its cleanup could not run
-            purge.purge_fk_indexes(
-                self._get_migrated_db_name(),
-                self._get_db_connection_variables(),
-                drop=True,
-            )
+            self._before_dump_migrated_database()
         destination_path = os.path.join(self.folder, f"database.{version_name}.dump")
         globals_path = os.path.join(self.folder, f"globals.{version_name}.sql")
         conn_vars = self._get_db_connection_variables()
@@ -1358,6 +1322,9 @@ class OpenupgraderMigration(models.Model):
                 shell=True,
             )
         return destination_path
+
+    def _before_dump_migrated_database(self):
+        """Hook for openupgrader_purge: no-op without that module."""
 
     def restore_db(self, config_id=False):
         migrated_db = self._get_migrated_db_name()
@@ -1512,190 +1479,8 @@ class OpenupgraderMigration(models.Model):
         # odoo service is stopped automatically at the end of the update process
         return self.start_odoo(self.current_config_id, update=True)
 
-    @staticmethod
-    def _extract_website_hostname(value):
-        """Return the hostname of a URL or domain, without scheme and port."""
-        value = (value or "").strip()
-        if not value:
-            return ""
-        if "://" not in value and not value.startswith("//"):
-            value = "//" + value
-        try:
-            hostname = urlsplit(value).hostname or ""
-        except ValueError:
-            hostname = ""
-        return hostname.lower().strip(".")
-
-    def _get_old_website_name(self):
-        """Detect the old website hostname from the current Odoo instance."""
-        candidates = [
-            self.env["ir.config_parameter"].sudo().get_param("web.base.url"),
-        ]
-        if "website" in self.env:
-            website = self.env["website"].sudo().search([], limit=1)
-            if website:
-                candidates.append(website.domain)
-        candidates.append(self.address)
-        for candidate in candidates:
-            hostname = self._extract_website_hostname(candidate)
-            if hostname and hostname not in (
-                "http",
-                "https",
-                "localhost",
-                "127.0.0.1",
-                "::1",
-            ):
-                return hostname
-        for candidate in candidates:
-            hostname = self._extract_website_hostname(candidate)
-            if hostname and hostname not in ("http", "https"):
-                return hostname
-        return ""
-
-    @staticmethod
-    def _build_new_website_name(old_name):
-        """Add ``migr`` to the first dot-separated part of the old name."""
-        old_name = (old_name or "").strip().strip(".")
-        if not old_name:
-            return ""
-        parts = old_name.split(".", 1)
-        if len(parts) == 1:
-            return f"{parts[0]}migr"
-        return f"{parts[0]}migr.{parts[1]}"
-
-    @api.depends("old_website_name")
-    def _compute_new_website_name(self):
-        for record in self:
-            record.new_website_name = record._build_new_website_name(
-                record.old_website_name
-            )
-
-    @staticmethod
-    def _get_old_website_name_variants(old_name):
-        """Return the old hostname and, for test hosts, its non-test variant.
-
-        When the current website host contains ``test`` (for example
-        ``odootest.mysite.it``), the database may still contain links to the
-        production host (``odoo.mysite.it``).  Both have to be rewritten to
-        the new website name.
-        """
-        old_name = (old_name or "").strip()
-        if not old_name:
-            return []
-        variants = [old_name]
-        if "test" not in old_name.lower():
-            return variants
-        without_test = ".".join(
-            label
-            for label in (
-                re.sub("test", "", part, flags=re.IGNORECASE).strip("-.")
-                for part in old_name.split(".")
-            )
-            if label
-        )
-        if without_test and without_test not in variants:
-            variants.append(without_test)
-        return variants
-
-    @classmethod
-    def _get_website_link_replacements(cls, old_name, new_name):
-        """Return the URL variants to replace for a hostname change."""
-        return [
-            (f"{prefix}{old}", f"{prefix}{new_name}")
-            for old in cls._get_old_website_name_variants(old_name)
-            for prefix in ("https://", "http://", "//")
-        ]
-
-    def replace_website_links(self):
-        """Replace website URL occurrences in the migrated database."""
-        self.ensure_one()
-        self._lock_migrated_db()
-        old_name = (
-            self._extract_website_hostname(self.old_website_name)
-            or self._get_old_website_name()
-        )
-        if old_name in ("http", "https"):
-            old_name = self._get_old_website_name()
-        new_name = self._extract_website_hostname(self.new_website_name)
-        if new_name in ("http", "https"):
-            new_name = ""
-        if not old_name:
-            logger.warning(
-                "No old website name found: website link replacement skipped."
-            )
-            return
-        if not new_name:
-            new_name = self._build_new_website_name(old_name)
-            self.new_website_name = new_name
-        if old_name == new_name:
-            logger.info(
-                "Old and new website names are the same (%s): replacement " "skipped.",
-                old_name,
-            )
-            return
-        old_variants = self._get_old_website_name_variants(old_name)
-        hostname_re = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")
-        for label, hostname in [("old", variant) for variant in old_variants] + [
-            ("new", new_name)
-        ]:
-            if not hostname_re.match(hostname):
-                raise UserError(
-                    _("Invalid %(label)s website name: %(hostname)s")
-                    % {"label": label, "hostname": hostname}
-                )
-        if self.old_website_name != old_name:
-            self.old_website_name = old_name
-        if self.new_website_name != new_name:
-            self.new_website_name = new_name
-        sql = _get_replace_text_sql(
-            self._get_website_link_replacements(old_name, new_name)
-        )
-        new_sql = _sql_quote(new_name)
-        for old_variant in old_variants:
-            old_sql = _sql_quote(old_variant)
-            sql += f"""
-UPDATE ir_config_parameter
-SET value = replace(value, {old_sql}, {new_sql})
-WHERE key = 'web.base.url'
-  AND strpos(value, {old_sql}) > 0;
-DO \\$\\$
-BEGIN
-    IF to_regclass('public.website') IS NOT NULL THEN
-        BEGIN
-            UPDATE website
-            SET domain = replace(domain, {old_sql}, {new_sql})
-            WHERE strpos(domain, {old_sql}) > 0;
-        EXCEPTION WHEN unique_violation THEN
-            RAISE WARNING 'website domain replacement skipped: %', SQLERRM;
-        END;
-    END IF;
-END
-\\$\\$;
-"""
-        conn_vars = self._get_db_connection_variables()
-        migrated_db = self._get_migrated_db_name()
-        self._wait_migrated_db_idle(migrated_db)
-        logger.info(
-            "Replacing website links %s -> %s in %s",
-            old_variants,
-            new_name,
-            migrated_db,
-        )
-        result = run(
-            [f"{conn_vars} && psql -d {migrated_db} " f'-c "{sql}"'],
-            shell=True,
-            stdout=PIPE,
-            stderr=PIPE,
-            universal_newlines=True,
-        )
-        if result.returncode:
-            raise UserError(
-                _("Website link replacement failed:\n%s")
-                % (result.stderr or result.stdout)
-            )
-        if result.stderr:
-            logger.info("Website link replacement: %s", result.stderr.strip())
-        logger.info("Website link replacement completed.")
+    def _prepare_website_links(self):
+        """Hook for openupgrader_website: no-op without that module."""
 
     def button_prepare_for_migration(self):
         self._lock_migrated_db()
@@ -1714,7 +1499,7 @@ END
         self.uninstall_modules(self.current_config_id, before_migration=True)
         self.remove_not_installed_module_views()
         self.remove_assets()
-        self.replace_website_links()
+        self._prepare_website_links()
         self.delete_old_modules(self.current_config_id)
         self.current_config_id.update_migration_state_file("ready_for_migration")
 
@@ -2376,96 +2161,6 @@ END
             self.current_config_id.name,
         )
 
-    def button_fix_mail_templates(self):
-        """Rewrite the Jinja filters left in the mail templates into QWeb.
-
-        Bodies migrated from 15.0 or less keep Jinja filters/tests such as
-        ``|selectattr('type', 'equalto', 'pet')`` or ``|map(attribute='name')``:
-        since 16.0 they are rendered by QWeb, which resolves those names in its
-        ``values`` namespace, so the template raises at render time
-        (``TypeError: 'NoneType' object is not callable``) instead of being sent.
-
-        The conversion runs with ``odoo shell`` on the migrated database of the
-        target version, so the ``Html`` fields are written by the ORM of the
-        version that renders them (they are translated ``jsonb`` columns). The
-        original bodies are saved under ``<folder>/mail_template_qweb`` before
-        being replaced. Every value is written on its own: the method is
-        idempotent and can be run again after a partial failure.
-        """
-        self.ensure_one()
-        config_id = self.current_config_id or self.to_config_id
-        if not config_id:
-            raise UserError(
-                _("No migrated version: run the migration before fixing its templates.")
-            )
-        migrated_db = self._get_migrated_db_name()
-        self._lock_migrated_db()
-        self._wait_migrated_db_idle(migrated_db)
-        command, folder, subprocess_env = self._get_python_command_shell_command(
-            config_id, migrated_db
-        )
-        script_path = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)), "mail_template_qweb.py"
-        )
-        with open(script_path) as script_file:
-            script = script_file.read()
-        dump_dir = os.path.join(
-            self.folder, "mail_template_qweb", config_id.name, migrated_db
-        )
-        subprocess_env["OPENUPGRADER_MAIL_TEMPLATE_DUMP"] = dump_dir
-        logger.info(
-            "Fixing the QWeb mail templates of %s on version %s",
-            migrated_db,
-            config_id.name,
-        )
-        result = run(
-            [command],
-            shell=True,
-            cwd=folder,
-            env=subprocess_env,
-            # `env` is the shell namespace; the commit is only reached when
-            # the script did not raise, like in python_fixes()
-            input=f"{script}\n\nmain(env)\n\nenv.cr.commit()\n",
-            stdout=PIPE,
-            stderr=PIPE,
-            universal_newlines=True,
-        )
-        output = (result.stdout or "").strip()
-        errors = (result.stderr or "").strip()
-        self.mail_template_fix_log = "\n".join(filter(None, [output, errors]))
-        if output:
-            logger.info("Mail templates fix result:\n%s", output)
-        if errors:
-            logger.info("Mail templates fix output:\n%s", errors)
-        summary = ""
-        for line in output.splitlines():
-            if line.startswith(mail_template_qweb.RESULT_PREFIX + " | summary"):
-                summary = line
-        if result.returncode:
-            raise UserError(
-                _(
-                    "Fixing the mail templates of %(db)s failed (exit code "
-                    "%(code)s), see the log of the migration folder: %(output)s"
-                )
-                % {
-                    "db": migrated_db,
-                    "code": result.returncode,
-                    "output": (errors or output or "-")[-2000:],
-                }
-            )
-        return {
-            "type": "ir.actions.client",
-            "tag": "display_notification",
-            "name": _("Mail templates"),
-            "params": {
-                "title": _("Mail templates checked"),
-                "message": summary or _("Nothing to convert."),
-                "type": "warning" if errors else "success",
-                "sticky": bool(errors),
-                "next": {"type": "ir.actions.client", "tag": "reload"},
-            },
-        }
-
     def button_do_migration(self):
         self._lock_migrated_db()
         (
@@ -2594,7 +2289,7 @@ END
                     return state, True
         return default_state, True
 
-    def _get_odoo_running_state(self):  # noqa C901
+    def _get_odoo_running_state(self):
         """
         Get the running state of Odoo and the current migration state.
         :return: Tuple of (odoo_running_state, migration_state, current_version)
@@ -2667,7 +2362,9 @@ END
         data_dir = os.path.join(self.folder, "data_dir")
         if not os.path.isdir(data_dir):
             os.makedirs(data_dir)
-        subprocess_env = _get_env_for_subprocess(folder, config_id.python_version)
+        subprocess_env = _get_env_for_subprocess(
+            folder, config_id.python_version, config_id._get_pip_extra_index_url()
+        )
         # identify the connections of the migration instance in pg_stat_activity
         subprocess_env["PGAPPNAME"] = subprocess_env[
             "ODOO_PGAPPNAME"
@@ -2771,23 +2468,17 @@ END
             elif (result.stderr or "").strip():
                 logger.info("Python command output: %s", result.stderr.strip())
 
+    def _get_repo_clone_url(self, remote_repo):
+        """Return the URL used to clone a repository."""
+        return remote_repo.remote_url
+
     def install_repo(self, remote_repo, version_name, repo_path=None):
         if repo_path is None:
             repo_path = os.path.join(
                 self.folder, f"openupgrade{version_name}", "repos", remote_repo.name
             )
         if not os.path.isdir(repo_path):
-            # private repos need token
-            repo_url = remote_repo.remote_url
-            if repo_url.startswith("git@github.com:"):
-                # from git@github.com:username/repo.git
-                # to https://username:token@github.com/username/repo.git
-                repo_url = "https://{user}:{token}@github.com/{path}".format(
-                    user=remote_repo.github_user,
-                    token=remote_repo.github_token,
-                    path=repo_url.split(":", 1)[1],
-                )
-
+            repo_url = self._get_repo_clone_url(remote_repo)
             run(
                 [
                     "git",
@@ -3257,35 +2948,8 @@ END
         return removed_modules
 
     def _purge_mail_data(self, module_names):
-        """Delete the mail and attachment data of the removed models early.
-
-        Odoo 18 ``IrModel.unlink`` deletes every ``mail_message``,
-        ``mail_followers``, ``mail_activity`` and ``ir_attachment`` row of the
-        removed models in one unbounded statement inside the uninstall
-        transaction (hours on a production database). The batched deletion
-        lives in ``openupgrader.purge``, which can also be run on its own (see
-        ``python purge.py --help``); here only the models are resolved and the
-        module operation still running on the migrated database is awaited.
-
-        :return: the number of mail rows deleted.
-        """
-        migrated_db = self._get_migrated_db_name()
-        conn_vars = self._get_db_connection_variables()
-        model_names = purge.get_module_model_names(migrated_db, module_names, conn_vars)
-        if not model_names:
-            return 0
-        # an operation left running by a previous attempt (typically the very
-        # delete being purged) must finish first: wait for it while it is active
-        self._wait_active_module_operation(migrated_db)
-        return purge.purge_data(
-            migrated_db,
-            model_names,
-            conn_vars,
-            os.path.join(
-                self.folder, "data_dir", "filestore", migrated_db, "checklist"
-            ),
-            label=module_names,
-        )
+        """Hook for openupgrader_purge: no-op without that module."""
+        return 0
 
     def _uninstall_module(
         self, module, module_obj, cleanup_ids, migrated_db, config_id

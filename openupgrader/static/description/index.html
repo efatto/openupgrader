@@ -376,7 +376,14 @@ ul.auto-toc {
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! -->
 <p><a class="reference external image-reference" href="https://odoo-community.org/page/development-status"><img alt="Beta" src="https://img.shields.io/badge/maturity-Beta-yellow.png" /></a> <a class="reference external image-reference" href="http://www.gnu.org/licenses/agpl-3.0-standalone.html"><img alt="License: AGPL-3" src="https://img.shields.io/badge/license-AGPL--3-blue.png" /></a> <a class="reference external image-reference" href="https://github.com/efatto/openupgrader/tree/14.0/openupgrader"><img alt="efatto/openupgrader" src="https://img.shields.io/badge/github-efatto%2Fopenupgrader-lightgray.png?logo=github" /></a></p>
 <p>This module automates OpenUpgrade to do the migration process from Odoo itself in an easy way.</p>
-<p>It directly migrates the current Odoo, using direct backup on server instance or with auto_backup module to export the resulting migrated instance, to be restored in the usual way.</p>
+<p>It creates one virtualenv per Odoo version, runs the OpenUpgrade steps, and
+applies the YML recipe of every version (SQL and python fixes, modules to
+install, rename, uninstall or delete). The migrated database and the final
+dump are written with the standard PostgreSQL tools.</p>
+<p>Features that are not required for a basic migration are provided by separate
+modules: <tt class="docutils literal">openupgrader_purge</tt>, <tt class="docutils literal">openupgrader_website</tt>,
+<tt class="docutils literal">openupgrader_mail_template</tt>, <tt class="docutils literal">openupgrader_backup</tt>,
+<tt class="docutils literal">openupgrader_private_repo</tt> and <tt class="docutils literal">openupgrader_private_pip</tt>.</p>
 <p><strong>Table of contents</strong></p>
 <div class="contents local topic" id="contents">
 <ul class="simple">
@@ -385,8 +392,8 @@ ul.auto-toc {
 <li><a class="reference internal" href="#concepts" id="toc-entry-3">Concepts</a></li>
 <li><a class="reference internal" href="#standard-procedure-ui" id="toc-entry-4">Standard procedure (UI)</a></li>
 <li><a class="reference internal" href="#headless-procedure-recommended-for-tests" id="toc-entry-5">Headless procedure (recommended for tests)</a></li>
-<li><a class="reference internal" href="#yml-configuration-reference" id="toc-entry-6">YML configuration reference</a></li>
-<li><a class="reference internal" href="#mail-templates-of-a-migrated-database" id="toc-entry-7">Mail templates of a migrated database</a></li>
+<li><a class="reference internal" href="#upgrading-from-a-pre-split-openupgrader" id="toc-entry-6">Upgrading from a pre-split openupgrader</a></li>
+<li><a class="reference internal" href="#yml-configuration-reference" id="toc-entry-7">YML configuration reference</a></li>
 <li><a class="reference internal" href="#making-repeated-tests-fast" id="toc-entry-8">Making repeated tests fast</a></li>
 <li><a class="reference internal" href="#recovery-cheat-sheet" id="toc-entry-9">Recovery cheat sheet</a></li>
 <li><a class="reference internal" href="#handy-methods-all-callable-from-odoo-bin-shell" id="toc-entry-10">Handy methods (all callable from <tt class="docutils literal"><span class="pre">odoo-bin</span> shell</tt>)</a></li>
@@ -530,12 +537,6 @@ configs by hand).</li>
 <li>Create one config per version and press <tt class="docutils literal">Create virtualenv</tt> on each of
 them (or <tt class="docutils literal">Create all envs</tt> on the migration).</li>
 <li>Press <tt class="docutils literal">Auto migration</tt>.</li>
-<li>When the state is <tt class="docutils literal">done</tt>, press <tt class="docutils literal">Fix mail templates</tt> if the YML
-recipe did not already convert the mail bodies (see
-<a class="reference internal" href="#mail-templates-of-a-migrated-database">Mail templates of a migrated database</a>): the button is visible as soon
-as the migrated version is the target one and it rewrites the bodies of the
-migrated database.  If the final dump was written before the fix, write it
-again with <tt class="docutils literal">Dump current migrating database</tt>.</li>
 <li>Restore the final dump <tt class="docutils literal"><span class="pre">database.&lt;target&gt;.dump</span></tt> on the target server.  The
 per-version <tt class="docutils literal">done</tt> state also confirms that the final end-migration dump
 has been written exactly once.</li>
@@ -591,8 +592,19 @@ tests/migration_kit/run_migration.sh restore
 tests/migration_kit/run_migration.sh shell
 </pre>
 </div>
+<div class="section" id="upgrading-from-a-pre-split-openupgrader">
+<h3><a class="toc-backref" href="#toc-entry-6">Upgrading from a pre-split openupgrader</a></h3>
+<p>The data of the fields moved from <tt class="docutils literal">openupgrader</tt> to the specific modules
+(website names, mail template fix log, backup links and private repository
+user) is saved in <tt class="docutils literal">openupgrader_pre_split_backup</tt> by the base module
+migration and restored by the <tt class="docutils literal">post_init_hook</tt> of each module. The migration
+schedules those modules for installation in the same upgrade run, as the old
+module already provided their features: remove the ones you do not use after
+the upgrade. The private repository token is never saved and must be entered
+again.</p>
+</div>
 <div class="section" id="yml-configuration-reference">
-<h3><a class="toc-backref" href="#toc-entry-6">YML configuration reference</a></h3>
+<h3><a class="toc-backref" href="#toc-entry-7">YML configuration reference</a></h3>
 <p>The file is a mapping <tt class="docutils literal">version <span class="pre">-&gt;</span> list of recipe dicts</tt>.  A recipe can
 contain:</p>
 <pre class="literal-block">
@@ -658,44 +670,6 @@ after ones), so a command that depends on an SQL one must itself be SQL;</li>
 edit (the path takes precedence over the uploaded file).</li>
 </ul>
 </div>
-<div class="section" id="mail-templates-of-a-migrated-database">
-<h3><a class="toc-backref" href="#toc-entry-7">Mail templates of a migrated database</a></h3>
-<p>From Odoo 16.0 the mail bodies are rendered by QWeb only, and a <tt class="docutils literal"><span class="pre">t-*</span></tt>
-attribute holds a <strong>python</strong> expression.  A body migrated from 15.0 or less
-keeps the Jinja syntax of the old engine – <tt class="docutils literal"><span class="pre">|selectattr('type',</span> 'equalto',
-'pet')</tt>, <tt class="docutils literal"><span class="pre">|map(attribute='name')</span></tt>, <tt class="docutils literal"><span class="pre">|join(',</span> ')</tt>, <tt class="docutils literal">|length</tt> – and QWeb
-resolves those names in its <tt class="docutils literal">values</tt> namespace, so the template raises at
-render time (<tt class="docutils literal">TypeError: 'NoneType' object is not callable</tt>) instead of
-being sent; a leftover <tt class="docutils literal">${expr}</tt> is printed verbatim in the email.</p>
-<p><tt class="docutils literal">Fix mail templates</tt> (the <tt class="docutils literal">button_fix_mail_templates()</tt> method) rewrites
-those expressions with <tt class="docutils literal">odoo shell</tt> on the migrated database of the target
-version, so the translated <tt class="docutils literal">Html</tt> fields are written by the ORM of the
-version that renders them.  It only replaces the value of the <tt class="docutils literal"><span class="pre">t-*</span></tt>
-attributes, it saves the original bodies under
-<tt class="docutils literal"><span class="pre">&lt;folder&gt;/mail_template_qweb/&lt;version&gt;/&lt;db&gt;_migrate/</span></tt> (with the
-<tt class="docutils literal">index.json</tt> used by <tt class="docutils literal">/workspace/tools/fix_mail_templates_qweb.py</tt>
-<tt class="docutils literal">MODE=restore</tt>), and it is idempotent: run it again after a partial
-failure.  It also rewrites a leftover <tt class="docutils literal">${expr}</tt> into <tt class="docutils literal">&lt;t <span class="pre">t-out=&quot;expr&quot;&gt;</span></tt>
-when the placeholder sits in a text node (the usual case, e.g.
-<tt class="docutils literal">Gentile ${object.name},</tt>); a placeholder inside an attribute (<tt class="docutils literal"><span class="pre">href=&quot;/p/${x}&quot;</span></tt>)
-needs <tt class="docutils literal"><span class="pre">t-att-*</span></tt> and is reported instead.  <tt class="docutils literal">|safe</tt> and <tt class="docutils literal">|list</tt> are
-converted too: the former turns the directive into the deprecated but working
-<tt class="docutils literal"><span class="pre">t-raw</span></tt> (<tt class="docutils literal"><span class="pre">t-out</span></tt> escapes the value), the latter becomes a comprehension
-because <tt class="docutils literal">list()</tt> is not in the QWeb namespace.  Filters it does not know
-(<tt class="docutils literal">striptags</tt>, <tt class="docutils literal">truncate</tt>, <tt class="docutils literal">format</tt>, date filters) are reported in
-<tt class="docutils literal">mail_template_fix_log</tt> together with the offending expression, and left
-untouched.</p>
-<p>The same conversion can be run without the UI, on the migrated database, with
-the python of the target version:</p>
-<pre class="literal-block">
-&lt;target venv&gt;/bin/python &lt;target odoo&gt;/odoo-bin shell -d &lt;db&gt;_migrate \
-    --no-http &lt;&lt;'EOF'
-exec(open('/path/to/openupgrader/mail_template_qweb.py').read())
-main(env)
-env.cr.commit()
-EOF
-</pre>
-</div>
 <div class="section" id="making-repeated-tests-fast">
 <h3><a class="toc-backref" href="#toc-entry-8">Making repeated tests fast</a></h3>
 <ol class="arabic simple">
@@ -704,10 +678,9 @@ when <tt class="docutils literal">env_state</tt> is <tt class="docutils literal"
 environments: keep the <tt class="docutils literal">folder</tt> between runs and only rebuild the
 version whose configuration really changed
 (<tt class="docutils literal">OPENUPGRADER_FORCE_ENV=1 OPENUPGRADER_VERSIONS=17.0</tt>).</li>
-<li><strong>Install addons in one batch.</strong>  Configure the private index through
-<tt class="docutils literal">PIP_EXTRA_INDEX_URL</tt>/<tt class="docutils literal">UV_INDEX</tt> so that
-<tt class="docutils literal">_install_modules_batch</tt> resolves all modules in a single
-<tt class="docutils literal">uv pip install</tt> instead of one call per module.</li>
+<li><strong>Install addons in one batch.</strong>  The addons are resolved from the default
+PyPI index in a single <tt class="docutils literal">uv pip install</tt>; only a failing batch is retried
+one module at a time.</li>
 <li><strong>Dump each version.</strong>  Keep <tt class="docutils literal">dump_each_version_database</tt> enabled: a
 broken step can be resumed with <tt class="docutils literal">button_restore_last_database()</tt>
 instead of replaying 14 -&gt; 15 -&gt; 16 again.</li>
@@ -759,8 +732,6 @@ module still writes <tt class="docutils literal">migrate.log</tt>/<tt class="doc
 <dd>run one migration step (used by the cron);</dd>
 <dt><tt class="docutils literal">mig.button_prepare_for_migration()</tt></dt>
 <dd>run the pre-migration SQL fixes, uninstalls and cleanup;</dd>
-<dt><tt class="docutils literal">mig.button_fix_mail_templates()</tt></dt>
-<dd>convert the Jinja filters left in the mail templates into QWeb;</dd>
 <dt><tt class="docutils literal">mig.button_dump_current_database()</tt></dt>
 <dd>dump the migrated DB for the current version;</dd>
 <dt><tt class="docutils literal">mig.button_restore_last_database()</tt></dt>
