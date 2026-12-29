@@ -5,8 +5,10 @@ from unittest.mock import patch
 
 from odoo.tests.common import SavepointCase, tagged
 
-from .. import purge as purge_module
-from ..models import openupgrader_migration as migration_module
+from odoo.addons.openupgrader_purge import purge as purge_module
+from odoo.addons.openupgrader_purge.models import (
+    openupgrader_migration as migration_module,
+)
 
 
 @tagged("post_install", "-at_install")

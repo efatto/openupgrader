@@ -10,8 +10,8 @@ import odoorpc
 from odoo.exceptions import UserError
 from odoo.tests.common import SavepointCase, tagged
 
-from ..models import openupgrader_migration as migration_module
-from ..models import tools as tools_module
+from odoo.addons.openupgrader.models import openupgrader_migration as migration_module
+from odoo.addons.openupgrader.models import tools as tools_module
 
 
 def _activity_transaction(

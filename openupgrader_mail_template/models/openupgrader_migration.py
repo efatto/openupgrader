@@ -5,7 +5,7 @@ from subprocess import PIPE, run
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 
-from .. import mail_template_qweb
+from odoo.addons.openupgrader_mail_template import mail_template_qweb
 
 logger = logging.getLogger(__name__)
 

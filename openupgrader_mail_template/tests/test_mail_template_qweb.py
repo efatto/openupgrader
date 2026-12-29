@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from odoo.exceptions import UserError
 from odoo.tests.common import SavepointCase, tagged
 
-from .. import mail_template_qweb as fix_module
+from odoo.addons.openupgrader_mail_template import mail_template_qweb as fix_module
 
 JINJA_BODY = (
     '<p>Buongiorno <t t-out="object.name"></t>,</p>'

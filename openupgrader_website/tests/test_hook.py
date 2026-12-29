@@ -2,7 +2,7 @@ import json
 
 from odoo.tests.common import SavepointCase, tagged
 
-from ..hooks import post_init_hook
+from odoo.addons.openupgrader_website.hooks import post_init_hook
 
 
 @tagged("post_install", "-at_install")

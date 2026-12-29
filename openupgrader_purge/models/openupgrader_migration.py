@@ -3,7 +3,7 @@ import os
 
 from odoo import models
 
-from .. import purge
+from odoo.addons.openupgrader_purge import purge
 
 logger = logging.getLogger(__name__)
 

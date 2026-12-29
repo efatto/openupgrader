@@ -10,8 +10,7 @@ from odoo.tools.safe_eval import safe_eval
 from odoo.addons.openupgrader.models.openupgrader_config import (
     _get_env_for_subprocess,
 )
-
-from ..tools import _check_oca_authorship
+from odoo.addons.openupgrader_private_pip.tools import _check_oca_authorship
 
 logger = logging.getLogger(__name__)
 

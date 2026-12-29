@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..tools import _get_replace_text_sql, _sql_quote
+from odoo.addons.openupgrader_website.tools import _get_replace_text_sql, _sql_quote
 
 logger = logging.getLogger(__name__)
 
